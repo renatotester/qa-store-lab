@@ -20,6 +20,7 @@ const tempoCompra = new Trend('tempo_compra_ms', true);
 const pedidosCriados = new Counter('pedidos_criados');
 
 export const options = {
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   scenarios: {
     navegantes: {
       executor: 'ramping-vus',
