@@ -12,8 +12,8 @@
 > **Função:** testa uma loja virtual completa (tela, API e banco de dados) com a estratégia de uma equipe de QA real: pirâmide de testes, pipeline com critérios de aceite e prova de que os testes pegam bugs.
 > **Habilidades:** Cypress · Postman/Newman · SQL · k6 · Docker · GitHub Actions · plano de teste · relatório de bug · técnicas de teste (valor-limite, tabela de decisão, data-driven)
 
-| 📊 [Painel de qualidade](https://renatotester.github.io/qa-store-lab/) | 🎯 [Roteiro de 5 min para recrutadores](docs/ROTEIRO-RECRUTADOR.md) | 📋 [Plano de teste](docs/PLANO-DE-TESTE.md) | 🐞 [Bugs encontrados](docs/BUGS.md) |
-|---|---|---|---|
+| 🛒 [Loja online](https://qa-store-lab.onrender.com/) | 📊 [Painel de qualidade](https://renatotester.github.io/qa-store-lab/) | 🎯 [Roteiro de 5 min para recrutadores](docs/ROTEIRO-RECRUTADOR.md) | 📋 [Plano de teste](docs/PLANO-DE-TESTE.md) | 🐞 [Bugs encontrados](docs/BUGS.md) |
+|---|---|---|---|---|
 
 ---
 
@@ -81,7 +81,9 @@ docker compose run --rm e2e      # Cypress
 
 **Coleção no Postman:** importe `postman/qa-store.postman_collection.json` e `postman/local.postman_environment.json`.
 
-**Loja online:** [![Deploy no Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/renatotester/qa-store-lab). Login de demonstração: `ana@qastore.dev` / `Senha@123`.
+**Loja online:** <https://qa-store-lab.onrender.com/>. Login de demonstração: `ana@qastore.dev` / `Senha@123`. No plano gratuito do Render a loja "dorme" sem uso, então o primeiro acesso pode levar até 1 minuto.
+
+Para publicar a sua cópia: [![Deploy no Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/renatotester/qa-store-lab)
 
 ## Estrutura
 

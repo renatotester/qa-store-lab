@@ -180,7 +180,7 @@ const html = `<!DOCTYPE html>
   <h1>QA Store Lab · Painel de qualidade</h1>
   <p class="lead">Uma loja virtual (API + banco + tela) testada em todas as camadas, do jeito que uma equipe de QA faz numa empresa. Este painel é gerado automaticamente a cada execução do pipeline.</p>
   <p class="geral ${tudoOk ? 'ok' : 'falha'}">${tudoOk ? '<span aria-hidden="true">✔</span> Todas as suítes passaram' : '<span aria-hidden="true">✖</span> Há suítes com falha'}</p>
-  <p class="meta"><span>Atualizado em ${agora} (Brasília)</span><a href="${RUN_URL}">Ver esta execução no GitHub Actions</a><a href="${REPO}">Código e documentação</a><a href="${REPO}/blob/main/docs/ROTEIRO-RECRUTADOR.md">Roteiro de 5 minutos para recrutadores</a></p>
+  <p class="meta"><span>Atualizado em ${agora} (Brasília)</span><a href="https://qa-store-lab.onrender.com/">Abrir a loja online</a><a href="${RUN_URL}">Ver esta execução no GitHub Actions</a><a href="${REPO}">Código e documentação</a><a href="${REPO}/blob/main/docs/ROTEIRO-RECRUTADOR.md">Roteiro de 5 minutos para recrutadores</a></p>
 </div></header>
 <main>
   <h2>Resultados por camada</h2>

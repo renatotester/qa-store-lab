@@ -67,7 +67,7 @@ Enquanto a automação era escrita, ela encontrou **3 bugs reais** no código da
 
 ## Minuto 5 · Teste você mesmo
 
-1. Abra a loja (link no [README](../README.md#como-rodar)) e entre com `ana@qastore.dev` / `Senha@123`.
+1. Abra a **[loja online](https://qa-store-lab.onrender.com/)** (o primeiro acesso pode levar até 1 minuto, porque o servidor gratuito "dorme" sem uso) e entre com `ana@qastore.dev` / `Senha@123`.
 2. Coloque **4 "Cabo USB-C"** no carrinho: o total dá exatamente **R$ 200,00** e o frete fica **grátis**. Tire um cabo e o frete volta.
 3. Aplique o cupom `EXPIRADO20` e veja a mensagem. Depois tente `BEMVINDO15`.
 4. Finalize a compra, abra **Meus pedidos** e cancele.
