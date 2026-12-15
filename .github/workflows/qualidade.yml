@@ -106,7 +106,7 @@ jobs:
         run: |
           npm run start:teste > loja.log 2>&1 &
           npx --yes wait-on -t 30000 http://localhost:3000/api/health
-      - name: 70 s de carga com até 70 usuários simultâneos
+      - name: 70 s de carga com três perfis de usuário ao mesmo tempo
         run: mkdir -p relatorios/carga && k6 run k6/carga.js
       - uses: actions/upload-artifact@v4
         if: always()
