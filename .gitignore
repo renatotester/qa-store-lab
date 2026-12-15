@@ -1,0 +1,10 @@
+node_modules/
+data/
+relatorios/
+cypress/videos/
+cypress/screenshots/
+cypress/downloads/
+*.log
+.env
+artefatos/
+site/

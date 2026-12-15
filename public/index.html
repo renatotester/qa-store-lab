@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QA Store · loja para laboratório de testes</title>
+  <meta name="description" content="Loja virtual criada para demonstrar testes de software em todas as camadas: unidade, API, banco de dados, E2E e carga.">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+  <header class="topo">
+    <a href="#/" class="marca" data-cy="logo"><span aria-hidden="true">🧪</span> QA Store</a>
+    <nav aria-label="Principal">
+      <a href="#/" data-cy="nav-catalogo">Catálogo</a>
+      <a href="#/pedidos" data-cy="nav-pedidos">Meus pedidos</a>
+      <a href="#/carrinho" data-cy="nav-carrinho">Carrinho <span class="bolha" data-cy="contador-carrinho" aria-label="itens no carrinho">0</span></a>
+      <span data-cy="area-usuario" id="area-usuario"></span>
+    </nav>
+  </header>
+  <div class="faixa" role="note">Loja de demonstração: nenhum pagamento é real. Use <strong>ana@qastore.dev</strong> / <strong>Senha@123</strong>.</div>
+  <main id="conteudo" tabindex="-1"></main>
+  <div id="aviso" class="aviso" role="status" aria-live="polite" data-cy="aviso"></div>
+  <footer class="rodape">Projeto <a href="https://github.com/renatotester/qa-store-lab">QA Store Lab</a> · testes de software em todas as camadas</footer>
+  <script src="/app.js"></script>
+</body>
+</html>

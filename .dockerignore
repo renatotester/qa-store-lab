@@ -1,0 +1,11 @@
+node_modules
+data
+relatorios
+cypress
+k6
+postman
+tests
+docs
+.git
+.github
+*.log

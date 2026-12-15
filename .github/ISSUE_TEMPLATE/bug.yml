@@ -1,0 +1,44 @@
+name: Relatório de bug
+description: Registrar um defeito encontrado em teste
+title: "[BUG] "
+labels: [bug]
+body:
+  - type: dropdown
+    id: severidade
+    attributes:
+      label: Severidade
+      options: [Crítica, Alta, Média, Baixa]
+    validations: { required: true }
+  - type: dropdown
+    id: camada
+    attributes:
+      label: Onde foi encontrado
+      options: [Unidade, Banco (SQL), API (Postman), E2E (Cypress), Carga (k6), Teste exploratório]
+    validations: { required: true }
+  - type: input
+    id: ambiente
+    attributes:
+      label: Ambiente
+      placeholder: "Ex.: local, Chrome 130, Windows 11 / CI ubuntu-latest"
+  - type: textarea
+    id: passos
+    attributes:
+      label: Passos para reproduzir
+      value: |
+        1.
+        2.
+        3.
+    validations: { required: true }
+  - type: textarea
+    id: esperado
+    attributes: { label: Resultado esperado }
+    validations: { required: true }
+  - type: textarea
+    id: obtido
+    attributes: { label: Resultado obtido }
+    validations: { required: true }
+  - type: textarea
+    id: evidencia
+    attributes:
+      label: Evidências
+      description: Print, log, resposta da API, link do relatório do pipeline

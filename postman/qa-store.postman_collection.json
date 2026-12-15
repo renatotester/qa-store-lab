@@ -1,0 +1,1932 @@
+{
+  "info": {
+    "name": "QA Store · API",
+    "description": "Testes de API da QA Store: contrato (JSON Schema), regras de negócio, autenticação, autorização e segurança.\n\nRode com Newman: `npm run test:api` (precisa da loja rodando com `npm run start:teste`).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('[global] responde em menos de 800 ms', () => pm.expect(pm.response.responseTime).to.be.below(800));",
+          "pm.test('[global] cabeçalhos de segurança presentes', () => {",
+          "  pm.response.to.have.header('X-Content-Type-Options', 'nosniff');",
+          "  pm.response.to.have.header('X-Frame-Options', 'DENY');",
+          "  pm.expect(pm.response.headers.has('X-Powered-By'), 'não expõe a tecnologia do servidor').to.be.false;",
+          "});",
+          "if (pm.response.code >= 400) {",
+          "  pm.test('[global] erro segue o contrato { erro: { codigo, mensagem } }', () => {",
+          "    const e = pm.response.json().erro;",
+          "    pm.expect(e.codigo).to.be.a('string').and.match(/^[A-Z_]+$/);",
+          "    pm.expect(e.mensagem).to.be.a('string').and.not.empty;",
+          "  });",
+          "  pm.test('[global] erro não vaza stack trace', () => pm.expect(pm.response.text()).to.not.match(/at .+\\.js:\\d+/));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "schemaProduto",
+      "value": "{\"type\":\"object\",\"required\":[\"id\",\"sku\",\"nome\",\"categoria\",\"preco\",\"estoque\",\"icone\",\"descricao\"],\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":1},\"sku\":{\"type\":\"string\",\"pattern\":\"^[A-Z]{3}-\\\\d{3}$\"},\"nome\":{\"type\":\"string\",\"minLength\":1},\"categoria\":{\"type\":\"string\"},\"preco\":{\"type\":\"integer\",\"minimum\":1},\"estoque\":{\"type\":\"integer\",\"minimum\":0},\"icone\":{\"type\":\"string\"},\"descricao\":{\"type\":\"string\"}},\"additionalProperties\":false}"
+    },
+    {
+      "key": "schemaPedido",
+      "value": "{\"type\":\"object\",\"required\":[\"id\",\"user_id\",\"status\",\"subtotal\",\"desconto\",\"frete\",\"total\",\"criado_em\",\"itens\"],\"properties\":{\"id\":{\"type\":\"integer\"},\"status\":{\"enum\":[\"CONFIRMADO\",\"CANCELADO\"]},\"cupom\":{\"type\":[\"string\",\"null\"]},\"subtotal\":{\"type\":\"integer\",\"minimum\":0},\"desconto\":{\"type\":\"integer\",\"minimum\":0},\"frete\":{\"type\":\"integer\",\"minimum\":0},\"total\":{\"type\":\"integer\",\"minimum\":0},\"itens\":{\"type\":\"array\",\"minItems\":1,\"items\":{\"type\":\"object\",\"required\":[\"produtoId\",\"nome\",\"qtd\",\"precoUnit\"],\"properties\":{\"produtoId\":{\"type\":\"integer\"},\"qtd\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10},\"precoUnit\":{\"type\":\"integer\"}}}}}}"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Preparação",
+      "description": "Deixa os dados previsíveis antes de rodar a suíte.",
+      "item": [
+        {
+          "name": "Resetar banco para o estado inicial",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-reset-token",
+                "value": "{{resetToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/test/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test",
+                "reset"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('banco resetado', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reset sem token não existe (404)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/test/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "test",
+                "reset"
+              ]
+            },
+            "description": "Rota de apoio a testes não pode ficar aberta para qualquer um."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('código de erro NAO_ENCONTRADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('NAO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Saúde",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('contrato', () => pm.response.to.have.jsonSchema({",
+                  "  type: 'object', required: ['status', 'produtos', 'versao'],",
+                  "  properties: { status: { const: 'ok' }, produtos: { type: 'integer', minimum: 1 }, versao: { type: 'string', pattern: '^\\\\d+\\\\.\\\\d+\\\\.\\\\d+$' } }",
+                  "}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rota inexistente responde 404 em JSON",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/nao-existe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "nao-existe"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('código de erro NAO_ENCONTRADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('NAO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Autenticação",
+      "item": [
+        {
+          "name": "Login válido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailAna}}\",\n  \"senha\": \"{{senhaPadrao}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('devolve token e usuário', () => {",
+                  "  pm.expect(r.token).to.match(/^[\\w-]+\\.[\\w-]+$/);",
+                  "  pm.expect(r.usuario).to.include({ email: 'ana@qastore.dev' });",
+                  "});",
+                  "pm.test('nunca devolve a senha nem o hash', () => {",
+                  "  pm.expect(pm.response.text()).to.not.include('senha');",
+                  "});",
+                  "pm.collectionVariables.set('tokenAna', r.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login com senha errada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{emailAna}}\",\n  \"senha\": \"Errada@123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('código de erro CREDENCIAIS_INVALIDAS', () => pm.expect(pm.response.json().erro.codigo).to.eql('CREDENCIAIS_INVALIDAS'));",
+                  "",
+                  "pm.collectionVariables.set('msgSenhaErrada', pm.response.json().erro.mensagem);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login com e-mail inexistente usa a MESMA mensagem",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Mensagens diferentes permitiriam descobrir quais e-mails têm conta (enumeração de usuários).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ninguem@qastore.dev\",\n  \"senha\": \"Senha@123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('código de erro CREDENCIAIS_INVALIDAS', () => pm.expect(pm.response.json().erro.codigo).to.eql('CREDENCIAIS_INVALIDAS'));",
+                  "",
+                  "pm.test('mensagem idêntica à de senha errada', () =>",
+                  "  pm.expect(pm.response.json().erro.mensagem).to.eql(pm.collectionVariables.get('msgSenhaErrada')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login com e-mail em maiúsculas funciona",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ANA@QASTORE.DEV\",\n  \"senha\": \"{{senhaPadrao}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login sem corpo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('código de erro REQUISICAO_INVALIDA', () => pm.expect(pm.response.json().erro.codigo).to.eql('REQUISICAO_INVALIDA'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "JSON malformado responde 400, não 500",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"ana@qastore.dev\", "
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('código de erro JSON_INVALIDO', () => pm.expect(pm.response.json().erro.codigo).to.eql('JSON_INVALIDO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cadastro válido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Carla Nova\",\n  \"email\": \"{{emailNovo}}\",\n  \"senha\": \"Nova@2026\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('emailNovo', 'qa+' + Date.now() + '@qastore.dev');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('já devolve token (login automático)', () => pm.expect(pm.response.json().token).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "REGRESSÃO BUG-02: cadastro aceita e-mail com espaços e maiúsculas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "BUG-02: o login aceitava e-mail com espaços, mas o cadastro recusava. Encontrado pelos testes de banco.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Edu Espaço\",\n  \"email\": \"{{emailEspacos}}\",\n  \"senha\": \"Nova@2026\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('emailEspacos', '  QA.Espaco+' + Date.now() + '@QAStore.dev ');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('e-mail gravado sem espaços e em minúsculas', () =>",
+                  "  pm.expect(pm.response.json().usuario.email).to.eql(pm.collectionVariables.get('emailEspacos').trim().toLowerCase()));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cadastro com e-mail já usado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Carla Nova\",\n  \"email\": \"{{emailNovo}}\",\n  \"senha\": \"Nova@2026\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('código de erro EMAIL_EM_USO', () => pm.expect(pm.response.json().erro.codigo).to.eql('EMAIL_EM_USO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cadastro com dados inválidos lista cada campo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"A\",\n  \"email\": \"sem-arroba\",\n  \"senha\": \"123\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro DADOS_INVALIDOS', () => pm.expect(pm.response.json().erro.codigo).to.eql('DADOS_INVALIDOS'));",
+                  "",
+                  "pm.test('aponta nome, email e senha', () =>",
+                  "  pm.expect(pm.response.json().erro.campos).to.have.all.keys('nome', 'email', 'senha'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Perfil com token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('é a Ana', () => pm.expect(pm.response.json().email).to.eql('ana@qastore.dev'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Perfil sem token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('código de erro NAO_AUTENTICADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('NAO_AUTENTICADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Perfil com token adulterado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenFalso}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Troca o id do usuário dentro do token e mantém a assinatura original.",
+                  "const [, assinatura] = pm.collectionVariables.get('tokenAna').split('.');",
+                  "const corpo = Buffer.from(JSON.stringify({ sub: 2, exp: Date.now() + 1e7 })).toString('base64')",
+                  "  .replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+                  "pm.variables.set('tokenFalso', corpo + '.' + assinatura);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('código de erro NAO_AUTENTICADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('NAO_AUTENTICADO'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · Catálogo",
+      "item": [
+        {
+          "name": "Lista todos os produtos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const lista = pm.response.json();",
+                  "pm.test('12 produtos no catálogo inicial', () => pm.expect(lista).to.have.lengthOf(12));",
+                  "pm.test('cada produto segue o contrato', () => {",
+                  "  pm.response.to.have.jsonSchema({ type: 'array', items: JSON.parse(pm.collectionVariables.get('schemaProduto')) });",
+                  "});",
+                  "pm.test('SKUs são únicos', () => pm.expect(new Set(lista.map((p) => p.sku)).size).to.eql(lista.length));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Busca sem diferenciar maiúsculas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?busca=MOUSE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "busca",
+                  "value": "MOUSE"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const lista = pm.response.json();",
+                  "pm.test('encontra 2 produtos', () => pm.expect(lista).to.have.lengthOf(2));",
+                  "pm.test('todos contêm \"mouse\" no nome', () => lista.forEach((p) => pm.expect(p.nome.toLowerCase()).to.include('mouse')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filtro por categoria",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?categoria=%C3%81udio",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "categoria",
+                  "value": "%C3%81udio"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const lista = pm.response.json();",
+                  "pm.test('3 produtos de Áudio', () => pm.expect(lista).to.have.lengthOf(3));",
+                  "pm.test('todos da categoria Áudio', () => lista.forEach((p) => pm.expect(p.categoria).to.eql('Áudio')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Busca com SQL injection não vaza dados",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?busca=' OR '1'='1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "busca",
+                  "value": "' OR '1'"
+                }
+              ]
+            },
+            "description": "A consulta usa parâmetros (prepared statements), então o texto é tratado como texto."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('nenhum produto retornado', () => pm.expect(pm.response.json()).to.have.lengthOf(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detalhe de produto",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "2"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('contrato', () => pm.response.to.have.jsonSchema(JSON.parse(pm.collectionVariables.get('schemaProduto'))));",
+                  "pm.test('é o mouse sem fio', () => pm.expect(pm.response.json()).to.include({ sku: 'MOU-002', preco: 8990 }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Produto inexistente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/9999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "9999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('código de erro PRODUTO_NAO_ENCONTRADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('PRODUTO_NAO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Carrinho e regras de preço",
+      "item": [
+        {
+          "name": "Frete cobrado abaixo de R$ 200 (3 cabos = R$ 150)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 6,\n      \"qtd\": 3\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('frete R$ 19,90', () => pm.expect(pm.response.json()).to.include({ subtotal: 15000, frete: 1990, total: 16990 }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "LIMITE: exatamente R$ 200 tem frete grátis (4 cabos)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "description": "Análise de valor-limite: a regra diz \"a partir de R$ 200,00\", então R$ 200,00 já é grátis.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 6,\n      \"qtd\": 4\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('frete grátis em R$ 200,00', () => pm.expect(pm.response.json()).to.include({ subtotal: 20000, frete: 0, total: 20000 }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cupom QA10 aplica 10%",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 2\n    }\n  ],\n  \"cupom\": \"qa10\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const q = pm.response.json();",
+                  "pm.test('desconto de 10% e cupom normalizado', () => pm.expect(q).to.include({ subtotal: 17980, desconto: 1798, cupom: 'QA10' }));",
+                  "pm.test('total = subtotal − desconto + frete', () => pm.expect(q.total).to.eql(q.subtotal - q.desconto + q.frete));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cupom QA10 abaixo do mínimo (R$ 100)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 6,\n      \"qtd\": 1\n    }\n  ],\n  \"cupom\": \"QA10\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro CUPOM_MINIMO', () => pm.expect(pm.response.json().erro.codigo).to.eql('CUPOM_MINIMO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cupom expirado é recusado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 1\n    }\n  ],\n  \"cupom\": \"EXPIRADO20\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro CUPOM_EXPIRADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('CUPOM_EXPIRADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cupom desativado é recusado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 1\n    }\n  ],\n  \"cupom\": \"DESATIVADO\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro CUPOM_INVALIDO', () => pm.expect(pm.response.json().erro.codigo).to.eql('CUPOM_INVALIDO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Quantidade zero",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 0\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro QUANTIDADE_INVALIDA', () => pm.expect(pm.response.json().erro.codigo).to.eql('QUANTIDADE_INVALIDA'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Quantidade 11 (acima do máximo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 6,\n      \"qtd\": 11\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro QUANTIDADE_INVALIDA', () => pm.expect(pm.response.json().erro.codigo).to.eql('QUANTIDADE_INVALIDA'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Quantidade fracionada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 1.5\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro QUANTIDADE_INVALIDA', () => pm.expect(pm.response.json().erro.codigo).to.eql('QUANTIDADE_INVALIDA'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Carrinho vazio",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": []\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro CARRINHO_VAZIO', () => pm.expect(pm.response.json().erro.codigo).to.eql('CARRINHO_VAZIO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mesmo produto duas vezes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 1\n    },\n    {\n      \"produtoId\": 2,\n      \"qtd\": 1\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro ITEM_DUPLICADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('ITEM_DUPLICADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Produto esgotado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 12,\n      \"qtd\": 1\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('código de erro ESTOQUE_INSUFICIENTE', () => pm.expect(pm.response.json().erro.codigo).to.eql('ESTOQUE_INSUFICIENTE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mais unidades do que o estoque (6 de 5 microfones)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cart/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cart",
+                "quote"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 11,\n      \"qtd\": 6\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('código de erro ESTOQUE_INSUFICIENTE', () => pm.expect(pm.response.json().erro.codigo).to.eql('ESTOQUE_INSUFICIENTE'));",
+                  "",
+                  "pm.test('informa quanto há disponível', () => pm.expect(pm.response.json().erro.disponivel).to.eql(5));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 · Pedidos (fluxo completo)",
+      "item": [
+        {
+          "name": "Criar pedido sem login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 1\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('código de erro NAO_AUTENTICADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('NAO_AUTENTICADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Criar pedido com cupom de primeira compra",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 2\n    },\n    {\n      \"produtoId\": 6,\n      \"qtd\": 1\n    }\n  ],\n  \"cupom\": \"BEMVINDO15\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const p = pm.response.json();",
+                  "pm.test('contrato do pedido', () => pm.response.to.have.jsonSchema(JSON.parse(pm.collectionVariables.get('schemaPedido'))));",
+                  "pm.test('valores corretos', () => pm.expect(p).to.include({ status: 'CONFIRMADO', cupom: 'BEMVINDO15', subtotal: 22980, desconto: 3447, frete: 0, total: 19533 }));",
+                  "pm.test('preço unitário gravado no item', () => pm.expect(p.itens.find((i) => i.produtoId === 2).precoUnit).to.eql(8990));",
+                  "pm.collectionVariables.set('pedidoId', p.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Estoque baixou após a compra",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "2"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('mouse: 40 − 2 = 38', () => pm.expect(pm.response.json().estoque).to.eql(38));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cupom de primeira compra não vale na segunda",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 2,\n      \"qtd\": 1\n    }\n  ],\n  \"cupom\": \"BEMVINDO15\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('código de erro CUPOM_PRIMEIRA_COMPRA', () => pm.expect(pm.response.json().erro.codigo).to.eql('CUPOM_PRIMEIRA_COMPRA'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar meus pedidos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const lista = pm.response.json();",
+                  "pm.test('contém o pedido criado', () => pm.expect(lista.map((p) => p.id)).to.include(pm.collectionVariables.get('pedidoId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login do Bruno",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"bruno@qastore.dev\",\n  \"senha\": \"{{senhaPadrao}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('tokenBruno', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEGURANÇA: Bruno não vê o pedido da Ana",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenBruno}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{pedidoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{pedidoId}}"
+              ]
+            },
+            "description": "Teste de autorização (OWASP API1: Broken Object Level Authorization). Responde 404 para nem confirmar que o pedido existe."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('código de erro PEDIDO_NAO_ENCONTRADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('PEDIDO_NAO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SEGURANÇA: Bruno não cancela o pedido da Ana",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenBruno}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{pedidoId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{pedidoId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('código de erro PEDIDO_NAO_ENCONTRADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('PEDIDO_NAO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ana cancela o pedido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{pedidoId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{pedidoId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('status CANCELADO', () => pm.expect(pm.response.json().status).to.eql('CANCELADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Estoque devolvido após cancelar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "2"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('mouse volta a 40', () => pm.expect(pm.response.json().estoque).to.eql(40));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancelar duas vezes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{pedidoId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{pedidoId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('código de erro PEDIDO_JA_CANCELADO', () => pm.expect(pm.response.json().erro.codigo).to.eql('PEDIDO_JA_CANCELADO'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Compra todo o estoque de microfones (5)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAna}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 11,\n      \"qtd\": 5\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Depois disso, não dá para vender mais nenhum",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenBruno}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    {\n      \"produtoId\": 11,\n      \"qtd\": 1\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('código de erro ESTOQUE_INSUFICIENTE', () => pm.expect(pm.response.json().erro.codigo).to.eql('ESTOQUE_INSUFICIENTE'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

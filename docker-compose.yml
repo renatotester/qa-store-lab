@@ -1,0 +1,49 @@
+# Sobe a loja e roda as suítes de teste em contêineres, sem instalar nada além do Docker.
+#
+#   docker compose up -d loja --wait            → loja em http://localhost:3000
+#   docker compose run --rm api                 → testes de API (Newman)
+#   docker compose run --rm carga               → teste de carga (k6)
+#   docker compose run --rm e2e                 → testes de tela (Cypress)
+#   BUGS=frete,estoque,cupom docker compose up -d loja --wait   → "modo bug"
+services:
+  loja:
+    build: .
+    environment:
+      DB_PATH: /app/data/teste.db
+      TEST_RESET_TOKEN: reset-local
+      TOKEN_SECRET: segredo-de-teste
+      BUGS: ${BUGS:-}
+    ports: ["3000:3000"]
+    volumes: [dados:/app/data]
+
+  api:
+    image: postman/newman:6-alpine
+    profiles: [testes]
+    depends_on: { loja: { condition: service_healthy } }
+    volumes: [./postman:/etc/newman, ./relatorios:/relatorios]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        npm i -g newman-reporter-htmlextra >/dev/null 2>&1;
+        newman run qa-store.postman_collection.json -e local.postman_environment.json
+        --env-var baseUrl=http://loja:3000 -r cli,htmlextra
+        --reporter-htmlextra-export /relatorios/api/index.html
+
+  carga:
+    image: grafana/k6:latest
+    profiles: [testes]
+    depends_on: { loja: { condition: service_healthy } }
+    environment: { BASE_URL: "http://loja:3000", PERFIL: "${PERFIL:-}", RELATORIO_DIR: /relatorios/carga }
+    volumes: [./k6:/scripts, ./relatorios:/relatorios]
+    command: run /scripts/carga.js
+
+  e2e:
+    image: cypress/included:16.6.0
+    profiles: [testes]
+    depends_on: { loja: { condition: service_healthy } }
+    working_dir: /e2e
+    environment: { BASE_URL: "http://loja:3000", DB_PATH: /dados/teste.db }
+    volumes: [./:/e2e, dados:/dados]
+
+volumes:
+  dados:

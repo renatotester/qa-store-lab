@@ -1,0 +1,4 @@
+{
+  "ana": { "nome": "Ana Cliente", "email": "ana@qastore.dev", "senha": "Senha@123" },
+  "bruno": { "nome": "Bruno Testador", "email": "bruno@qastore.dev", "senha": "Senha@123" }
+}

@@ -1,0 +1,179 @@
+name: Pipeline de qualidade
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 9 * * 1' # toda segunda, 6h (Brasília): pega quebras de dependências
+
+concurrency:
+  group: qualidade-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 24
+  TEST_RESET_TOKEN: reset-local
+  TOKEN_SECRET: segredo-de-teste
+
+jobs:
+  unidade:
+    name: 1 · Unidade + banco (SQL)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Testes de unidade e de banco
+        run: |
+          mkdir -p relatorios/unidade
+          node --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination=relatorios/unidade/junit.xml \
+            tests/unit/*.test.js tests/sql/*.test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: relatorio-unidade, path: relatorios/unidade }
+
+  api:
+    name: 2 · API (Postman/Newman)
+    needs: unidade
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Sobe a loja
+        run: |
+          npm run start:teste > loja.log 2>&1 &
+          npx --yes wait-on -t 30000 http://localhost:3000/api/health
+      - name: Coleção principal
+        run: >
+          npx newman run postman/qa-store.postman_collection.json
+          -e postman/local.postman_environment.json
+          -r cli,htmlextra,json
+          --reporter-htmlextra-export relatorios/api/index.html
+          --reporter-htmlextra-title "QA Store · Testes de API"
+          --reporter-json-export relatorios/api/resultado.json
+      - name: Login data-driven (10 cenários de um arquivo JSON)
+        run: >
+          npx newman run postman/login-data-driven.postman_collection.json
+          -e postman/local.postman_environment.json -d postman/dados/logins.json
+          -r cli,json --reporter-json-export relatorios/api/data-driven.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: relatorio-api, path: relatorios/api }
+
+  e2e:
+    name: 3 · E2E (Cypress)
+    needs: unidade
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci && npx cypress install && npx cypress verify
+      - name: Cypress
+        uses: cypress-io/github-action@v6
+        with:
+          install: false
+          start: npm run start:teste
+          wait-on: http://localhost:3000/api/health
+          browser: chrome
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: relatorio-e2e, path: relatorios/e2e }
+
+  carga:
+    name: 4 · Carga (k6)
+    needs: [api, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: grafana/setup-k6-action@v1
+      - name: Sobe a loja
+        run: |
+          npm run start:teste > loja.log 2>&1 &
+          npx --yes wait-on -t 30000 http://localhost:3000/api/health
+      - name: 70 s de carga com até 70 usuários simultâneos
+        run: mkdir -p relatorios/carga && k6 run k6/carga.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: relatorio-carga, path: relatorios/carga }
+
+  regressao:
+    name: 5 · Prova de regressão (bug ${{ matrix.bug }})
+    needs: unidade
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        bug: [frete, estoque, cupom, lento]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci && npx cypress install
+      - uses: grafana/setup-k6-action@v1
+      - name: Sobe a loja COM o bug "${{ matrix.bug }}"
+        env: { BUGS: '${{ matrix.bug }}' }
+        run: |
+          npm run start:teste > loja.log 2>&1 &
+          npx --yes wait-on -t 30000 http://localhost:3000/api/health
+          head -1 loja.log
+      - name: Roda cada suíte e anota quem detectou o bug
+        env: { BUGS: '${{ matrix.bug }}' }
+        run: node scripts/prova-regressao.js "${{ matrix.bug }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'regressao-${{ matrix.bug }}', path: relatorios/regressao }
+
+  docker:
+    name: 6 · Docker Compose
+    needs: unidade
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Constrói e sobe a loja em contêiner
+        run: docker compose up -d --build --wait loja
+      - name: Testes de API dentro do Docker
+        run: mkdir -p relatorios && chmod 777 relatorios && docker compose run --rm api
+      - name: Fumaça de carga dentro do Docker
+        run: mkdir -p relatorios/carga && chmod -R 777 relatorios && PERFIL=fumaca docker compose run --rm carga
+      - if: failure()
+        run: docker compose logs loja
+
+  publicar:
+    name: 7 · Painel de qualidade (GitHub Pages)
+    needs: [unidade, api, e2e, carga, regressao, docker]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - uses: actions/download-artifact@v4
+        with: { path: artefatos }
+      - name: Monta o painel
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/gerar-painel.js artefatos site
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4

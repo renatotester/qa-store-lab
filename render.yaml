@@ -1,0 +1,15 @@
+# Deploy da loja no Render (plano gratuito). O banco SQLite é recriado a cada reinício,
+# o que é desejado aqui: a loja de demonstração sempre volta ao estado inicial.
+services:
+  - type: web
+    name: qa-store-lab
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev --ignore-scripts
+    startCommand: node src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: TOKEN_SECRET
+        generateValue: true

@@ -1,0 +1,58 @@
+{
+  "info": {
+    "name": "QA Store · Login data-driven",
+    "description": "Roda o login uma vez para cada linha de postman/dados/logins.json (Newman -d).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Login (uma execução por linha do arquivo de dados)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "login"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"email\": {{emailJson}}, \"senha\": {{senhaJson}} }"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('emailJson', JSON.stringify(pm.iterationData.get('email')));",
+              "pm.variables.set('senhaJson', JSON.stringify(pm.iterationData.get('senha')));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const esperado = pm.iterationData.get('status');",
+              "pm.test(pm.iterationData.get('cenario') + ' → ' + esperado, () => pm.response.to.have.status(esperado));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

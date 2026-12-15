@@ -1,0 +1,30 @@
+{
+  "name": "qa-store-lab",
+  "version": "1.0.0",
+  "description": "Loja virtual + laboratório de testes em todas as camadas: unidade, API (Postman/Newman), SQL, E2E (Cypress) e carga (k6).",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "start:teste": "node scripts/servidor-teste.js",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:api": "newman run postman/qa-store.postman_collection.json -e postman/local.postman_environment.json -r cli,htmlextra --reporter-htmlextra-export relatorios/api/index.html --reporter-htmlextra-title \"QA Store · Testes de API\"",
+    "test:sql": "node --test tests/sql/*.test.js",
+    "test:e2e": "cypress run",
+    "cy:open": "cypress open"
+  },
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "cypress": "^16.6.0",
+    "cypress-mochawesome-reporter": "^5.0.0",
+    "newman": "^6.2.3",
+    "newman-reporter-htmlextra": "^1.23.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  }
+}
