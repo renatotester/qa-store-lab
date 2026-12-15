@@ -79,12 +79,14 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
       - run: npm ci && npx cypress install && npx cypress verify
+      - name: Sobe a loja
+        run: |
+          npm run start:teste > loja.log 2>&1 &
+          npx --yes wait-on -t 30000 http://localhost:3000/api/health
       - name: Cypress
         uses: cypress-io/github-action@v6
         with:
           install: false
-          start: npm run start:teste
-          wait-on: http://localhost:3000/api/health
           browser: chrome
       - uses: actions/upload-artifact@v4
         if: always()
@@ -145,10 +147,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Constrói e sobe a loja em contêiner
         run: docker compose up -d --build --wait loja
+      - name: Pastas de relatório graváveis pelos contêineres
+        run: mkdir -p relatorios/api relatorios/carga && chmod -R 777 relatorios
       - name: Testes de API dentro do Docker
-        run: mkdir -p relatorios && chmod 777 relatorios && docker compose run --rm api
+        run: docker compose run --rm api
       - name: Fumaça de carga dentro do Docker
-        run: mkdir -p relatorios/carga && chmod -R 777 relatorios && PERFIL=fumaca docker compose run --rm carga
+        run: PERFIL=fumaca docker compose run --rm carga
       - if: failure()
         run: docker compose logs loja
 
